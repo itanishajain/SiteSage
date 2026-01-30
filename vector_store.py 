@@ -1,0 +1,47 @@
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import Chroma
+from langchain.text_splitter import RecursiveCharacterTextSplitter
+import os
+
+class VectorStoreManager:
+    def __init__(self):
+        self.embeddings = HuggingFaceEmbeddings(
+            model_name="sentence-transformers/all-MiniLM-L6-v2",
+            model_kwargs={'device': 'cpu'}
+        )
+        self.text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=800,
+            chunk_overlap=100
+        )
+    
+    def create_or_load_vectorstore(self, documents: list, url: str) -> Chroma:
+        """Create or load vector store for specific URL"""
+        db_path = f"./data/chroma_db/{self._sanitize_url(url)}"
+        os.makedirs(db_path, exist_ok=True)
+        
+        # Create texts and metadatas
+        texts = [doc['content'] for doc in documents]
+        metadatas = [{'source': doc['source_url'], 
+                     'title': doc['page_title'],
+                     'chunk_id': doc['chunk_id']} for doc in documents]
+        
+        # Persist vector store
+        vectorstore = Chroma.from_texts(
+            texts=texts,
+            embedding=self.embeddings,
+            metadatas=metadatas,
+            persist_directory=db_path
+        )
+        vectorstore.persist()
+        
+        return vectorstore
+    
+    def similarity_search(self, vectorstore: Chroma, query: str, k=5):
+        """Search relevant chunks"""
+        return vectorstore.similarity_search(query, k=k)
+    
+    def _sanitize_url(self, url: str) -> str:
+        """Create safe directory name from URL"""
+        from urllib.parse import urlparse
+        path = urlparse(url).netloc.replace('www.', '')
+        return re.sub(r'[^a-zA-Z0-9]', '_', path)
